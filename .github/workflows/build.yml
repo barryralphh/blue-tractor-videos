@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          pip install numpy
+          pip install numpy scipy
           pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python engine/audio.py ${{ matrix.video }}
       - run: ffmpeg -y -loglevel error -i out/${{ matrix.video }}.wav -b:a 192k out/${{ matrix.video }}.mp3
