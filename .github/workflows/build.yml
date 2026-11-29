@@ -1,0 +1,76 @@
+name: build-blue-tractor
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        video: [song, count]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install numpy
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python engine/audio.py ${{ matrix.video }}
+      - run: ffmpeg -y -loglevel error -i out/${{ matrix.video }}.wav -b:a 192k out/${{ matrix.video }}.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-${{ matrix.video }}
+          path: out/
+  render:
+    needs: audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        video: [song, count]
+        variant: [lyrics, clean]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install pillow numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: audio-${{ matrix.video }}
+          path: out
+      - run: python engine/render.py ${{ matrix.video }} ${{ matrix.variant }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vid-${{ matrix.video }}-${{ matrix.variant }}
+          path: out/${{ matrix.video }}_${{ matrix.variant }}.mp4
+  release:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vid-*
+          merge-multiple: true
+          path: rel
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: audio-*
+          merge-multiple: true
+          path: aud
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp aud/*.mp3 rel/
+          gh release create "videos-${{ github.run_number }}" rel/* --repo "${{ github.repository }}" --title "Blue tractor videos #${{ github.run_number }}" --notes "song + count videos (lyrics = Russian text, clean = no captions) and mp3 audio"
